@@ -73,10 +73,17 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v7
 
-    - name: Run Gosec Security Scanner
-      uses: securego/gosec@v2.28.0
+    - name: Set up Go
+      uses: actions/setup-go@v7
       with:
-        args: ./...
+        go-version: ${{ env.GO_VERSION }}
+
+    # Installed on the job's Go rather than via the gosec action, whose bundled Go
+    # can lag behind the go directive in go.mod and then scans nothing.
+    - name: Run Gosec Security Scanner
+      run: |
+        go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
+        gosec ./...
 
   build:
     name: Build
