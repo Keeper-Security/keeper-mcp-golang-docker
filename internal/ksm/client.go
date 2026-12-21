@@ -1741,9 +1741,8 @@ func (c *Client) DownloadFile(uid, fileUID, savePath string) error {
 	}
 
 	// Download the file
-	success := record.DownloadFile(targetFile.Uid, savePath)
-	if !success {
-		return errors.New("failed to download file")
+	if err := record.DownloadFile(targetFile.Uid, savePath); err != nil {
+		return fmt.Errorf("failed to download file: %w", err)
 	}
 
 	return nil

@@ -17,7 +17,7 @@ on:
         default: false
 
 env:
-  GO_VERSION: '1.25'
+  GO_VERSION: '1.27'
   DOCKER_REGISTRY: docker.io
   DOCKER_IMAGE: keeper/keeper-mcp-server
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
