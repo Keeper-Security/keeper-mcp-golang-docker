@@ -234,9 +234,14 @@ func (c *Client) extractAllFields(record *sm.Record, unmask bool) (map[string]in
 	result["title"] = record.Title()
 	result["type"] = record.Type()
 
-	// Add notes if present
+	// Add notes if present. Notes are free-form and may hold secrets, so they are
+	// redacted in masked mode.
 	if notes := record.Notes(); notes != "" {
-		result["notes"] = notes
+		if unmask {
+			result["notes"] = notes
+		} else {
+			result["notes"] = "******"
+		}
 	}
 
 	// Extract all standard fields using SDK methods
@@ -989,11 +994,7 @@ func (c *Client) extractCustomFields(record *sm.Record, unmask bool) map[string]
 							if value, hasValue := fieldMap["value"]; hasValue {
 								// Apply masking for sensitive custom fields
 								if !unmask && isSensitiveField(label) {
-									if str, ok := value.(string); ok {
-										customFields[label] = maskValue(str)
-									} else {
-										customFields[label] = value
-									}
+									customFields[label] = maskSensitiveValue(value)
 								} else {
 									customFields[label] = value
 								}
@@ -1108,6 +1109,12 @@ func (c *Client) GetField(notation string, unmask bool) (interface{}, error) {
 		return nil, fmt.Errorf("failed to parse notation: %w", err)
 	}
 
+	// File attachments are returned as decrypted bytes. In masked mode they are
+	// never returned; the caller must use the confirmed unmask path or download_file.
+	if !unmask && parsedNotation.File != "" {
+		return nil, errors.New("file attachment contents are not returned in masked mode; use download_file")
+	}
+
 	// Log access
 	if c.logger != nil {
 		c.logAccess("field", "get", notation, c.profile, true, map[string]interface{}{
@@ -1138,8 +1145,8 @@ func (c *Client) GetField(notation string, unmask bool) (interface{}, error) {
 		// For single values, return the first result
 		if len(results) == 1 {
 			value := results[0]
-			if str, ok := value.(string); ok && !unmask && isSensitiveField(parsedNotation.Field) {
-				return maskValue(str), nil
+			if !unmask && isSensitiveField(parsedNotation.Field) {
+				return maskSensitiveValue(value), nil
 			}
 			return value, nil
 		}
@@ -1148,11 +1155,7 @@ func (c *Client) GetField(notation string, unmask bool) (interface{}, error) {
 		if !unmask && isSensitiveField(parsedNotation.Field) {
 			maskedResults := make([]interface{}, len(results))
 			for i, result := range results {
-				if str, ok := result.(string); ok {
-					maskedResults[i] = maskValue(str)
-				} else {
-					maskedResults[i] = result
-				}
+				maskedResults[i] = maskSensitiveValue(result)
 			}
 			return maskedResults, nil
 		}
@@ -1901,6 +1904,41 @@ func maskValue(value string) string {
 		return "******"
 	}
 	return value[:3] + "***" + value[len(value)-3:]
+}
+
+// maskSensitiveValue masks every scalar leaf of a value regardless of its Go shape.
+// Keeper returns complex and multi-value fields as map[string]interface{},
+// []interface{}, or []byte, so a plain string type assertion is not sufficient.
+// Unknown scalar types are fully redacted rather than passed through.
+func maskSensitiveValue(value interface{}) interface{} {
+	switch v := value.(type) {
+	case nil:
+		return nil
+	case string:
+		return maskValue(v)
+	case []byte:
+		return maskValue(string(v))
+	case []interface{}:
+		out := make([]interface{}, len(v))
+		for i, item := range v {
+			out[i] = maskSensitiveValue(item)
+		}
+		return out
+	case []string:
+		out := make([]interface{}, len(v))
+		for i, item := range v {
+			out[i] = maskValue(item)
+		}
+		return out
+	case map[string]interface{}:
+		out := make(map[string]interface{}, len(v))
+		for k, item := range v {
+			out[k] = maskSensitiveValue(item)
+		}
+		return out
+	default:
+		return "******"
+	}
 }
 
 // isSensitiveField checks if a field name is sensitive

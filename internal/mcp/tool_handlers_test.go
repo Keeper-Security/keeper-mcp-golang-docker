@@ -708,9 +708,13 @@ func TestExecuteKsmExecuteConfirmedAction(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			mockClient := new(mockKSMClient)
 			logger, _ := audit.NewLogger(audit.Config{FilePath: "/tmp/test-audit-confirmed.log"})
+			// The human confirmer approves these cases; the model's user_decision alone is not enough.
+			approvingConfirmer := new(mockConfirmer)
+			approvingConfirmer.On("Confirm", mock.Anything, mock.Anything).Return(&ui.ConfirmationResult{Approved: true}, nil)
 			server := &Server{
-				logger:  logger,
-				options: &ServerOptions{},
+				logger:    logger,
+				options:   &ServerOptions{},
+				confirmer: approvingConfirmer,
 			}
 			server.getCurrentClient = func() (KSMClient, error) {
 				return mockClient, nil
@@ -737,6 +741,45 @@ func TestExecuteKsmExecuteConfirmedAction(t *testing.T) {
 			mockClient.AssertExpectations(t)
 		})
 	}
+}
+
+// A model-supplied user_decision:true must not unlock a sensitive operation on its own.
+func TestKsmExecuteConfirmedAction_RequiresHumanApproval(t *testing.T) {
+	unmaskArgs := json.RawMessage(`{
+		"original_tool_name": "get_all_secrets_unmasked",
+		"original_tool_args_json": "{}",
+		"user_decision": true
+	}`)
+
+	t.Run("default stdio mode has no human channel and fails closed", func(t *testing.T) {
+		mockClient := new(mockKSMClient)
+		server := &Server{
+			options:   &ServerOptions{},
+			confirmer: ui.NewConfirmer(types.Confirmation{}),
+		}
+		server.getCurrentClient = func() (KSMClient, error) { return mockClient, nil }
+
+		result, err := server.executeKsmExecuteConfirmedAction(unmaskArgs)
+		assert.Error(t, err)
+		assert.Nil(t, result)
+		// The client must never be reached, so no secrets are read.
+		mockClient.AssertNotCalled(t, "GetAllSecrets")
+	})
+
+	t.Run("human declines overrides model decision", func(t *testing.T) {
+		mockClient := new(mockKSMClient)
+		declining := new(mockConfirmer)
+		declining.On("Confirm", mock.Anything, mock.Anything).Return(&ui.ConfirmationResult{Approved: false}, nil)
+		server := &Server{
+			options:   &ServerOptions{},
+			confirmer: declining,
+		}
+		server.getCurrentClient = func() (KSMClient, error) { return mockClient, nil }
+
+		result, err := server.executeKsmExecuteConfirmedAction(unmaskArgs)
+		assert.Error(t, err)
+		assert.Nil(t, result)
+	})
 }
 
 func TestExecuteGetRecordTypeSchema(t *testing.T) {

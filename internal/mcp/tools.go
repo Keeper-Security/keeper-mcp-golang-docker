@@ -509,6 +509,18 @@ func (s *Server) executeKsmExecuteConfirmedAction(args json.RawMessage) (interfa
 		return map[string]interface{}{"status": "operation_denied", "message": "User denied the operation."}, nil
 	}
 
+	// The model-supplied user_decision is not an approval. Approval must come from the
+	// human-controlled confirmer, which fails closed when no interactive channel exists
+	// (default stdio mode). Batch/auto-approve modes are handled by the confirmer itself.
+	confirmation := s.confirmer.Confirm(context.Background(),
+		fmt.Sprintf("Approve %s with arguments %s?", params.OriginalToolName, params.OriginalToolArgsJSON))
+	if confirmation.Error != nil {
+		return nil, fmt.Errorf("confirmation failed: %w", confirmation.Error)
+	}
+	if !confirmation.Approved {
+		return nil, fmt.Errorf("operation cancelled by user")
+	}
+
 	// Get current client - this might be redundant if the client is passed around or re-fetched in actual tool handlers
 	client, err := s.getCurrentClient()
 	if err != nil {
