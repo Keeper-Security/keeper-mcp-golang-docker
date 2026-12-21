@@ -240,7 +240,7 @@ func (c *Client) extractAllFields(record *sm.Record, unmask bool) (map[string]in
 		if unmask {
 			result["notes"] = notes
 		} else {
-			result["notes"] = "******"
+			result["notes"] = redacted
 		}
 	}
 
@@ -374,6 +374,9 @@ func (c *Client) extractField(record *sm.Record, fieldType string, unmask bool) 
 	switch fieldType {
 	case "notes":
 		if notes := record.Notes(); notes != "" {
+			if !unmask {
+				return redacted, true
+			}
 			return notes, true
 		}
 		return nil, false
@@ -993,7 +996,8 @@ func (c *Client) extractCustomFields(record *sm.Record, unmask bool) map[string]
 						if label, hasLabel := fieldMap["label"].(string); hasLabel {
 							if value, hasValue := fieldMap["value"]; hasValue {
 								// Apply masking for sensitive custom fields
-								if !unmask && isSensitiveField(label) {
+								fieldType, _ := fieldMap["type"].(string)
+								if !unmask && (isSensitiveField(label) || isSensitiveFieldType(fieldType)) {
 									customFields[label] = maskSensitiveValue(value)
 								} else {
 									customFields[label] = value
@@ -1040,12 +1044,8 @@ func (c *Client) SearchSecrets(query string) ([]*types.SecretMetadata, error) {
 			found = true
 		}
 
-		// Search in notes if not already found
-		if !found && record.Notes() != "" {
-			if strings.Contains(strings.ToLower(record.Notes()), queryLower) {
-				found = true
-			}
-		}
+		// Notes are not searched: they are treated as secret content, and matching on
+		// them would let a caller test guesses against a redacted value.
 
 		// Search in record type if not already found
 		if !found && strings.Contains(strings.ToLower(record.Type()), queryLower) {
@@ -1140,19 +1140,24 @@ func (c *Client) GetField(notation string, unmask bool) (interface{}, error) {
 		return nil, fmt.Errorf("failed to get field: %w", err)
 	}
 
+	sensitive := isSensitiveField(parsedNotation.Field)
+	if !unmask && !sensitive && parsedNotation.Custom {
+		sensitive = c.customFieldIsSensitive(parsedNotation)
+	}
+
 	// Process results based on type
 	if len(results) > 0 {
 		// For single values, return the first result
 		if len(results) == 1 {
 			value := results[0]
-			if !unmask && isSensitiveField(parsedNotation.Field) {
+			if !unmask && sensitive {
 				return maskSensitiveValue(value), nil
 			}
 			return value, nil
 		}
 
 		// For multiple values, mask if needed
-		if !unmask && isSensitiveField(parsedNotation.Field) {
+		if !unmask && sensitive {
 			maskedResults := make([]interface{}, len(results))
 			for i, result := range results {
 				maskedResults[i] = maskSensitiveValue(result)
@@ -1201,11 +1206,10 @@ func (c *Client) getFieldFromDuplicates(parsedNotation *types.NotationResult, un
 		return nil, err
 	}
 
-	// Handle masking
-	if !unmask && isSensitiveField(parsedNotation.Field) {
-		if str, ok := fieldValue.(string); ok {
-			return maskValue(str), nil
-		}
+	// Handle masking. Notes are always redacted; custom fields are also checked by type.
+	if !unmask && (parsedNotation.Field == "notes" || isSensitiveField(parsedNotation.Field) ||
+		isSensitiveFieldType(customFieldTypeByLabel(record, parsedNotation.Field))) {
+		return maskSensitiveValue(fieldValue), nil
 	}
 
 	return fieldValue, nil
@@ -1899,11 +1903,72 @@ func (c *Client) TestConnection() error {
 // Helper functions
 
 // maskValue masks sensitive values
+// redacted replaces a sensitive value in masked mode.
+const redacted = "******"
+
+// maskValue fully redacts a sensitive value. Partial reveals (first and last
+// characters) were dropped: for short secrets they exposed most of the value.
 func maskValue(value string) string {
-	if len(value) <= 6 {
-		return "******"
+	return redacted
+}
+
+// sensitiveFieldTypes are Keeper field types whose values are secret no matter what
+// the field is labelled. Custom fields carry a user-chosen label, so a hidden field
+// labelled "Prod DB" must be masked because of its type.
+var sensitiveFieldTypes = map[string]bool{
+	"password": true, "secret": true, "pinCode": true, "oneTimeCode": true, "otp": true,
+	"securityQuestion": true, "keyPair": true, "paymentCard": true, "bankAccount": true,
+	"passkey": true, "licenseNumber": true, "accountNumber": true, "note": true,
+}
+
+// isSensitiveFieldType reports whether a Keeper field type always holds a secret.
+func isSensitiveFieldType(fieldType string) bool {
+	return sensitiveFieldTypes[fieldType]
+}
+
+// customFieldTypeByLabel returns the type of the record's custom field with the given
+// label (or type), or "" when there is none.
+func customFieldTypeByLabel(record *sm.Record, label string) string {
+	if record == nil || record.RecordDict == nil {
+		return ""
 	}
-	return value[:3] + "***" + value[len(value)-3:]
+	custom, _ := record.RecordDict["custom"].([]interface{})
+	for _, f := range custom {
+		if fm, ok := f.(map[string]interface{}); ok {
+			t, _ := fm["type"].(string)
+			if l, _ := fm["label"].(string); l == label || t == label {
+				return t
+			}
+		}
+	}
+	return ""
+}
+
+// customFieldIsSensitive resolves a custom_field notation to its field type. It fails
+// closed: if the record or field cannot be resolved, the value is treated as sensitive.
+func (c *Client) customFieldIsSensitive(parsedNotation *types.NotationResult) bool {
+	var records []*sm.Record
+	var err error
+	if parsedNotation.UID != "" {
+		records, err = c.sm.GetSecrets([]string{parsedNotation.UID})
+	} else {
+		records, err = c.sm.GetSecrets([]string{})
+	}
+	if err != nil {
+		return true
+	}
+	found := false
+	for _, r := range records {
+		if (parsedNotation.UID != "" && r.Uid == parsedNotation.UID) ||
+			(parsedNotation.Title != "" && r.Title() == parsedNotation.Title) {
+			t := customFieldTypeByLabel(r, parsedNotation.Field)
+			if t == "" || isSensitiveFieldType(t) {
+				return true
+			}
+			found = true
+		}
+	}
+	return !found
 }
 
 // maskSensitiveValue masks every scalar leaf of a value regardless of its Go shape.
@@ -1949,6 +2014,7 @@ func isSensitiveField(field string) bool {
 		"pin", "passphrase", "auth", "routingNumber",
 		"licenseNumber", "oneTimeCode", "otp", "answer",
 		"paymentCard", "bankAccount", "keyPair",
+		"securityQuestion", "note",
 	}
 
 	fieldLower := strings.ToLower(field)
