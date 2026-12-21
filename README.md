@@ -1,6 +1,6 @@
 # KSM MCP Server - Secure AI Access to Keeper Secrets
 
-KSM MCP is a Model Context Protocol (MCP) server that acts as a secure intermediary between AI language models (like Claude) and Keeper Secrets Manager (KSM). It allows AI agents to manage your KSM secrets-such as listing, creating, retrieving, and deleting records and folders-while protecting your KSM application credentials. Sensitive operations require user confirmation, ensuring you maintain control over your data.
+KSM MCP is a Model Context Protocol (MCP) server that acts as a secure intermediary between AI language models (like Claude) and Keeper Secrets Manager (KSM). It allows AI agents to manage your KSM secrets-such as listing, creating, retrieving, and deleting records and folders-while protecting your KSM application credentials. Secret values are masked by default. Operations that reveal or change data are refused unless you explicitly enable them (see [Confirmation and approval](#confirmation-and-approval)).
 
 ## Quick User Guide
 
@@ -77,26 +77,42 @@ The KSM MCP server provides the following tools to interact with Keeper Secrets 
 
 ### Secret Operations
 *   `list_secrets`: List all accessible secrets (metadata only).
-*   `get_secret`: Retrieve a specific secret (sensitive fields masked by default; unmasking requires confirmation).
-*   `search_secrets`: Search secrets by title, notes, or other field content.
-*   `create_secret`: Create a new secret (requires confirmation).
-*   `update_secret`: Update an existing secret (requires confirmation).
-*   `delete_secret`: Delete a secret (requires confirmation).
+*   `get_secret`: Retrieve a specific secret. Sensitive fields and notes are masked by default; unmasking requires approval.
+*   `search_secrets`: Search secrets by title, record type, login, URL, hostname or attachment name. Notes and secret values are not searched.
+*   `create_secret`: Create a new secret (requires approval).
+*   `update_secret`: Update an existing secret (requires approval).
+*   `delete_secret`: Delete a secret (requires approval).
 
 ### Folder Operations
 *   `list_folders`: List all accessible folders.
-*   `create_folder`: Create a new folder (requires confirmation; must specify a parent shared folder).
-*   `delete_folder`: Delete a folder (requires confirmation; option to force delete non-empty folders).
+*   `create_folder`: Create a new folder (requires approval; must specify a parent shared folder).
+*   `delete_folder`: Delete a folder (requires approval; option to force delete non-empty folders).
 
 ### File Management (within Secrets)
-*   `upload_file`: Upload a file attachment to a secret (requires confirmation).
-*   `download_file`: Download a file attachment from a secret.
+*   `upload_file`: Upload a file attachment to a secret (requires approval).
+*   `download_file`: Download a file attachment from a secret (requires approval).
 
 ### Utilities
 *   `generate_password`: Generate a secure password. Can optionally save directly to a new secret without exposing it to the AI.
 *   `get_totp_code`: Get the current TOTP code for a secret that has TOTP configured.
 *   `get_server_version`: Get the current version of the KSM MCP server.
 *   `health_check`: Check the operational status of the MCP server and its connection to KSM.
+
+### Masking
+
+In masked mode (the default), the server never returns secret values to the AI model:
+
+*   Fields are masked by their Keeper field type: passwords, hidden fields, PIN codes, one-time codes, security questions, key pairs, payment cards and bank accounts. This also covers custom fields, whatever their label.
+*   Fields whose name or label looks sensitive (for example `API Key` or `token`) are masked too.
+*   Masked values are fully redacted as `******`, notes are redacted, and `get_field` does not return file attachment contents.
+*   A secret typed into a free-text field (for example a token inside a multiline "Config" field) cannot be recognized and is returned as written. Store secrets in hidden or password fields.
+
+### Confirmation and approval
+
+Unmasking, bulk unmasked reads, downloads and every change (create, update, delete, upload, folder changes) need approval. The server cannot ask you directly, and it does not accept an approval asserted by the AI model. So:
+
+*   **Default mode** (no `--batch` or `--auto-approve`): these operations are refused. The server is read-only, with masked values.
+*   **`--batch` or `--auto-approve`**: these operations run without a server-side prompt. Your MCP client's own tool-approval prompt is then the confirmation step: keep it on for KSM tools, and avoid "always allow" for tools that unmask, change or delete data.
 
 
 ## Sample Use Cases
@@ -222,7 +238,7 @@ The `--no-logs` flag completely disables audit logging, ensuring no local files 
 |------|------|---------|-------------|
 | `--profile` | string | `""` | Profile name to use from local storage |
 | `--config-base64` | string | `""` | Base64-encoded KSM configuration string |
-| `--batch` | boolean | `false` | Run in batch mode (no password prompts, suitable for automated environments) |
+| `--batch` | boolean | `false` | Run in batch mode: no password prompts, and operations that need approval run without a server-side prompt |
 | `--auto-approve` | boolean | `false` | Auto-approve all destructive operations without user confirmation (dangerous) |
 | `--timeout` | duration | `30s` | Request timeout duration |
 | `--log-level` | string | `info` | Log level (debug, info, warn, error) |
@@ -240,6 +256,7 @@ The `--no-logs` flag completely disables audit logging, ensuring no local files 
   - Skips password prompts when loading encrypted profiles
   - Uses environment variables or CLI flags for all configuration
   - Fails gracefully if required input is missing instead of hanging
+  - Runs operations that need approval (unmask, create, update, delete, upload, download) without a server-side prompt, like `--auto-approve`. See [Confirmation and approval](#confirmation-and-approval).
 
 **`--no-logs` (Silent Mode)**
 - **Purpose**: Completely disables audit logging to prevent any local file creation
@@ -270,7 +287,7 @@ The `--no-logs` flag completely disables audit logging, ensuring no local files 
   - Automated testing environments
   - Trusted AI agents in controlled scenarios
   - Bulk operations where manual confirmation isn't practical
-- **Recommended alternative**: Use the `ksm_execute_confirmed_action` tool for selective approval
+- **Without this flag (or `--batch`)**: these operations are refused. See [Confirmation and approval](#confirmation-and-approval).
 
 ### Environment Variables
 

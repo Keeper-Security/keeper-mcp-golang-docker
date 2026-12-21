@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -371,8 +372,12 @@ func (l *Logger) Close() error {
 }
 
 // generateEventID generates a unique event ID
+// eventSeq makes event IDs unique within the process: the clock can return the
+// same nanosecond value for events logged in quick succession.
+var eventSeq atomic.Uint64
+
 func generateEventID() string {
-	return fmt.Sprintf("%d-%d", time.Now().UnixNano(), os.Getpid())
+	return fmt.Sprintf("%d-%d-%d", time.Now().UnixNano(), os.Getpid(), eventSeq.Add(1))
 }
 
 // isSensitiveKey checks if a key contains sensitive information
