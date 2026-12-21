@@ -16,8 +16,8 @@ func TestMaskValue(t *testing.T) {
 	}{
 		{"short value", "123", "******"},
 		{"exact 6 chars", "123456", "******"},
-		{"long value", "password123", "pas***123"},
-		{"very long", "thisIsAVeryLongPassword123!", "thi***23!"},
+		{"long value", "password123", "******"},
+		{"very long", "thisIsAVeryLongPassword123!", "******"},
 	}
 
 	for _, tt := range tests {
@@ -49,7 +49,7 @@ func TestIsSensitiveField(t *testing.T) {
 		{"email", "email", false},
 		{"title", "title", false},
 		{"url", "url", false},
-		{"notes", "notes", false},
+		{"notes", "notes", true},
 	}
 
 	for _, tt := range tests {

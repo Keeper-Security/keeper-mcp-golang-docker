@@ -10,7 +10,7 @@ on:
     - cron: '0 0 * * *'
 
 env:
-  GO_VERSION: '1.25'
+  GO_VERSION: '1.27'
   DOCKER_BUILDKIT: 1
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
 
@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        go: ['1.25']
+        go: ['1.27']
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
@@ -45,7 +45,7 @@ jobs:
         files: ./coverage.out
         flags: unittests
         name: codecov-umbrella
-      if: matrix.go == '1.25'
+      if: matrix.go == '1.27'
 
   lint:
     name: Lint
@@ -73,10 +73,17 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v7
 
-    - name: Run Gosec Security Scanner
-      uses: securego/gosec@v2.28.0
+    - name: Set up Go
+      uses: actions/setup-go@v7
       with:
-        args: ./...
+        go-version: ${{ env.GO_VERSION }}
+
+    # Installed on the job's Go rather than via the gosec action, whose bundled Go
+    # can lag behind the go directive in go.mod and then scans nothing.
+    - name: Run Gosec Security Scanner
+      run: |
+        go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
+        gosec ./...
 
   build:
     name: Build

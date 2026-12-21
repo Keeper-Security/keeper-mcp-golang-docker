@@ -117,7 +117,7 @@ func TestProcessPaymentCardField(t *testing.T) {
 			},
 			unmask: false,
 			expected: map[string]interface{}{
-				"cardNumber":         "411***111",
+				"cardNumber":         "******",
 				"cardExpirationDate": "12/25",
 				"cardSecurityCode":   "******",
 			},
@@ -320,7 +320,7 @@ func TestProcessKeyPairField(t *testing.T) {
 			unmask: false,
 			expected: map[string]interface{}{
 				"publicKey":  "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ...",
-				"privateKey": "---***...",
+				"privateKey": "******",
 			},
 			found: true,
 		},
@@ -382,8 +382,8 @@ func TestProcessBankAccountField(t *testing.T) {
 			unmask: false,
 			expected: map[string]interface{}{
 				"accountType":   "Checking",
-				"routingNumber": "123***789",
-				"accountNumber": "987***321",
+				"routingNumber": "******",
+				"accountNumber": "******",
 				"otherType":     "",
 			},
 			found: true,
@@ -566,7 +566,7 @@ func TestProcessSecurityQuestionField(t *testing.T) {
 			unmask: false,
 			expected: map[string]interface{}{
 				"question": "What is your mother's maiden name?",
-				"answer":   "Joh***son",
+				"answer":   "******",
 			},
 			found: true,
 		},
@@ -849,7 +849,7 @@ func TestProcessScriptField(t *testing.T) {
 			expected: []map[string]interface{}{
 				{
 					"fileRef":   "file-123",
-					"command":   "sud***inx",
+					"command":   "******",
 					"recordRef": []interface{}{"rec-1", "rec-2"},
 				},
 			},
@@ -967,7 +967,7 @@ func TestProcessSimpleField(t *testing.T) {
 			value:     []interface{}{"secret123"},
 			fieldType: "password",
 			unmask:    false,
-			expected:  "sec***123",
+			expected:  "******",
 			found:     true,
 		},
 		{
@@ -1045,7 +1045,7 @@ func TestIsSensitiveFieldComprehensive(t *testing.T) {
 		{"email", "email", false},
 		{"title", "title", false},
 		{"url", "url", false},
-		{"notes", "notes", false},
+		{"notes", "notes", true},
 		{"name", "name", false},
 		{"address", "address", false},
 		{"phone", "phone", false},
@@ -1089,7 +1089,7 @@ func TestProcessAppFillerField(t *testing.T) {
 				{
 					"applicationTitle": "Banking App",
 					"contentFilter":    "input[type=password]",
-					"macroSequence":    "use***ER}",
+					"macroSequence":    "******",
 				},
 			},
 			found: true,

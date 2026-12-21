@@ -280,7 +280,7 @@ func (s *SimpleMockServer) loadTestData() {
 		Fields: map[string]interface{}{
 			"text":       "*.example.com",
 			"multiline":  "-----BEGIN CERTIFICATE-----\nMIIDXTCCAkWgAwIBAgIJAKl...(mock cert)...",
-			"privateKey": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0B...(mock key)...",
+			"privateKey": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0B...(mock key)...", // #nosec G101 -- truncated placeholder in test mock data, not a real key
 		},
 		Custom: map[string]interface{}{
 			"Valid From":  "2024-01-01",
